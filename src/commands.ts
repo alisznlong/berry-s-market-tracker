@@ -1,0 +1,41 @@
+export const MARKET_COMMAND = {
+  name: "market",
+  description: "Tra giá skin và item CS2 từ ByMykel CSGO-API & OpenSkin",
+  options: [
+    {
+      name: "type",
+      description: "Kiểu vũ khí hoặc loại item (Rifles, Pistols, Knives, Cases...)",
+      type: 3, // STRING
+      required: true,
+      autocomplete: true,
+    },
+    {
+      name: "weapon",
+      description: "Tên vũ khí hoặc nhóm item (ví dụ: AK-47, M4A4, Karambit...)",
+      type: 3, // STRING
+      required: true,
+      autocomplete: true,
+    },
+    {
+      name: "skin",
+      description: "Tên skin hoặc tên item cụ thể",
+      type: 3, // STRING
+      required: true,
+      autocomplete: true,
+    },
+    {
+      name: "wear",
+      description: "Độ mòn / Float (Factory New, Minimal Wear, Field-Tested...)",
+      type: 3, // STRING
+      required: false,
+      autocomplete: true,
+    },
+    {
+      name: "variant",
+      description: "Biến thể (Normal, StatTrak™, Souvenir)",
+      type: 3, // STRING
+      required: false,
+      autocomplete: true,
+    },
+  ],
+} as const;

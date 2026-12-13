@@ -1,0 +1,275 @@
+import {
+  InteractionResponseType,
+  InteractionType,
+  verifyKey,
+} from "discord-interactions";
+import {
+  buildMarketHashName,
+  filterAutocompleteChoices,
+  findCatalogItem,
+  getCatalogMeta,
+  getItemsByType,
+} from "./catalog.js";
+import { buildPriceEmbed, fetchOpenSkinPrices } from "./openskin.js";
+import { ITEM_TYPES, WEAR_FLOAT_RANGES, type Env } from "./types.js";
+
+interface DiscordOption {
+  name: string;
+  type: number;
+  value?: string;
+  focused?: boolean;
+}
+
+interface DiscordInteraction {
+  type: number;
+  token: string;
+  data?: {
+    name?: string;
+    options?: DiscordOption[];
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function getOptionValue(
+  options: DiscordOption[] | undefined,
+  name: string,
+): string {
+  return options?.find((opt) => opt.name === name)?.value?.trim() ?? "";
+}
+
+async function handleAutocomplete(
+  interaction: DiscordInteraction,
+  env: Env,
+): Promise<Response> {
+  const options = interaction.data?.options ?? [];
+  const focused = options.find((opt) => opt.focused);
+  if (!focused) {
+    return jsonResponse({
+      type: InteractionResponseType.APPLICATION_COMMAND_AUTOCOMPLETE_RESULT,
+      data: { choices: [] },
+    });
+  }
+
+  const query = focused.value ?? "";
+  const selectedType = getOptionValue(options, "type");
+  const selectedWeapon = getOptionValue(options, "weapon");
+  const selectedSkin = getOptionValue(options, "skin");
+
+  let choices: Array<{ name: string; value: string }> = [];
+
+  if (focused.name === "type") {
+    choices = filterAutocompleteChoices(
+      [...ITEM_TYPES],
+      query,
+      (t) => t.label,
+      (t) => t.value,
+    );
+  } else if (focused.name === "weapon") {
+    const meta = await getCatalogMeta(env);
+    const weapons = (selectedType && meta?.weaponsByType[selectedType]) || [];
+    choices = filterAutocompleteChoices(
+      weapons,
+      query,
+      (w) => w,
+      (w) => w,
+    );
+  } else if (focused.name === "skin") {
+    if (selectedType) {
+      const items = await getItemsByType(env, selectedType);
+      const filteredByWeapon = selectedWeapon
+        ? items.filter(
+            (i) => i.weapon.toLowerCase() === selectedWeapon.toLowerCase(),
+          )
+        : items;
+
+      choices = filterAutocompleteChoices(
+        filteredByWeapon,
+        query,
+        (i) => i.label,
+        (i) => i.id,
+      );
+    }
+  } else if (focused.name === "wear") {
+    if (selectedType && selectedSkin) {
+      const items = await getItemsByType(env, selectedType);
+      const item = findCatalogItem(items, selectedWeapon, selectedSkin);
+
+      if (!item || item.isFlatItem || item.wears.length === 0) {
+        choices = [
+          {
+            name: "Not Applicable (Item này không có độ mòn)",
+            value: "none",
+          },
+        ];
+      } else {
+        choices = filterAutocompleteChoices(
+          item.wears,
+          query,
+          (w) =>
+            WEAR_FLOAT_RANGES[w] ? `${w} (${WEAR_FLOAT_RANGES[w]})` : w,
+          (w) => w,
+        );
+      }
+    }
+  } else if (focused.name === "variant") {
+    const variants: Array<{ name: string; value: string }> = [
+      { name: "Normal (Thường)", value: "Normal" },
+    ];
+
+    if (selectedType && selectedSkin) {
+      const items = await getItemsByType(env, selectedType);
+      const item = findCatalogItem(items, selectedWeapon, selectedSkin);
+      if (item?.stattrak) {
+        variants.push({ name: "StatTrak™", value: "StatTrak™" });
+      }
+      if (item?.souvenir) {
+        variants.push({ name: "Souvenir", value: "Souvenir" });
+      }
+    } else {
+      variants.push(
+        { name: "StatTrak™", value: "StatTrak™" },
+        { name: "Souvenir", value: "Souvenir" },
+      );
+    }
+
+    choices = filterAutocompleteChoices(
+      variants,
+      query,
+      (v) => v.name,
+      (v) => v.value,
+    );
+  }
+
+  return jsonResponse({
+    type: InteractionResponseType.APPLICATION_COMMAND_AUTOCOMPLETE_RESULT,
+    data: { choices },
+  });
+}
+
+async function editOriginalResponse(
+  env: Env,
+  interactionToken: string,
+  payload: unknown,
+): Promise<void> {
+  const url = `https://discord.com/api/v10/webhooks/${env.DISCORD_APPLICATION_ID}/${interactionToken}/messages/@original`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    console.error(
+      "Failed to update Discord interaction response:",
+      res.status,
+      await res.text(),
+    );
+  }
+}
+
+async function handleMarketCommand(
+  interaction: DiscordInteraction,
+  env: Env,
+): Promise<void> {
+  const options = interaction.data?.options ?? [];
+  const typeValue = getOptionValue(options, "type");
+  const weaponValue = getOptionValue(options, "weapon");
+  const skinValue = getOptionValue(options, "skin");
+  const wearValue = getOptionValue(options, "wear");
+  const variantValue = getOptionValue(options, "variant") || "Normal";
+
+  try {
+    const items = await getItemsByType(env, typeValue);
+    if (items.length === 0) {
+      await editOriginalResponse(env, interaction.token, {
+        content: `Không tìm thấy dữ liệu cho nhóm **${typeValue}**. Hãy chạy workflow đồng bộ catalog trước.`,
+      });
+      return;
+    }
+
+    const item = findCatalogItem(items, weaponValue, skinValue);
+    if (!item) {
+      await editOriginalResponse(env, interaction.token, {
+        content: `Không tìm thấy item khớp với **${weaponValue} | ${skinValue}**. Hãy chọn từ danh sách gợi ý (Tab).`,
+      });
+      return;
+    }
+
+    const marketHashName = buildMarketHashName(item, wearValue, variantValue);
+    const priceData = await fetchOpenSkinPrices(marketHashName);
+    const embed = buildPriceEmbed(marketHashName, item, priceData);
+
+    await editOriginalResponse(env, interaction.token, {
+      embeds: [embed],
+    });
+  } catch (err) {
+    console.error("Error handling /market:", err);
+    await editOriginalResponse(env, interaction.token, {
+      content:
+        "Đã xảy ra lỗi khi tra giá từ OpenSkin API. Vui lòng thử lại sau.",
+    });
+  }
+}
+
+export default {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
+    if (request.method === "GET") {
+      return new Response("CS2 Market Discord Bot is running.", {
+        status: 200,
+      });
+    }
+
+    if (request.method !== "POST") {
+      return new Response("Method Not Allowed", { status: 405 });
+    }
+
+    const signature = request.headers.get("X-Signature-Ed25519");
+    const timestamp = request.headers.get("X-Signature-Timestamp");
+    const rawBody = await request.text();
+
+    if (!signature || !timestamp) {
+      return new Response("Missing signature headers", { status: 401 });
+    }
+
+    const isValid = await verifyKey(
+      rawBody,
+      signature,
+      timestamp,
+      env.DISCORD_PUBLIC_KEY,
+    );
+    if (!isValid) {
+      return new Response("Invalid request signature", { status: 401 });
+    }
+
+    const interaction = JSON.parse(rawBody) as DiscordInteraction;
+
+    if (interaction.type === InteractionType.PING) {
+      return jsonResponse({ type: InteractionResponseType.PONG });
+    }
+
+    if (interaction.type === InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE) {
+      return handleAutocomplete(interaction, env);
+    }
+
+    if (
+      interaction.type === InteractionType.APPLICATION_COMMAND &&
+      interaction.data?.name === "market"
+    ) {
+      ctx.waitUntil(handleMarketCommand(interaction, env));
+      return jsonResponse({
+        type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
+      });
+    }
+
+    return new Response("Unknown interaction", { status: 400 });
+  },
+};
