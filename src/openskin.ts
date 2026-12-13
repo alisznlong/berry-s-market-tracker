@@ -43,6 +43,25 @@ export interface OpenSkinPricesResponse {
   updated_at?: string;
 }
 
+export interface HistoryPoint {
+  timestamp: string;
+  price: number;
+  volume?: number;
+}
+
+export interface OpenSkinHistoryResponse {
+  item: string;
+  marketplace: string;
+  interval: string;
+  data?: HistoryPoint[];
+}
+
+export interface MarketSummary {
+  prices: OpenSkinPricesResponse | null;
+  csfloatAvg7d: number | null;
+  buffAvg7d: number | null;
+}
+
 export async function fetchOpenSkinPrices(
   marketHashName: string,
 ): Promise<OpenSkinPricesResponse | null> {
@@ -63,6 +82,66 @@ export async function fetchOpenSkinPrices(
   }
 
   return (await res.json()) as OpenSkinPricesResponse;
+}
+
+export async function fetchOpenSkinHistoryAvg(
+  marketHashName: string,
+  marketplace: "csfloat" | "buff",
+  days = 7,
+): Promise<number | null> {
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+  const toStr = to.toISOString().slice(0, 10);
+  const fromStr = from.toISOString().slice(0, 10);
+
+  const res = await fetch(`${OPENSKIN_API_BASE}/v1/history`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "User-Agent": "cs2-market-discord-bot/1.0",
+    },
+    body: JSON.stringify({
+      item: marketHashName,
+      marketplace,
+      interval: "daily",
+      from: fromStr,
+      to: toStr,
+    }),
+  });
+
+  if (!res.ok) {
+    return null;
+  }
+
+  const json = (await res.json()) as OpenSkinHistoryResponse;
+  const points = (json.data ?? []).filter(
+    (p) => typeof p.price === "number" && !Number.isNaN(p.price),
+  );
+  if (points.length === 0) return null;
+
+  const sum = points.reduce((acc, p) => acc + p.price, 0);
+  return sum / points.length;
+}
+
+export async function fetchMarketSummary(
+  marketHashName: string,
+): Promise<MarketSummary> {
+  const [pricesRes, csfloatRes, buffRes] = await Promise.allSettled([
+    fetchOpenSkinPrices(marketHashName),
+    fetchOpenSkinHistoryAvg(marketHashName, "csfloat", 7),
+    fetchOpenSkinHistoryAvg(marketHashName, "buff", 7),
+  ]);
+
+  if (pricesRes.status === "rejected") {
+    throw pricesRes.reason;
+  }
+
+  return {
+    prices: pricesRes.value,
+    csfloatAvg7d: csfloatRes.status === "fulfilled" ? csfloatRes.value : null,
+    buffAvg7d: buffRes.status === "fulfilled" ? buffRes.value : null,
+  };
 }
 
 function fmtUsd(value?: number | null): string {
@@ -99,11 +178,40 @@ function formatMarketLine(
   return `${title} — ${parts.join(" | ")}`;
 }
 
+function formatFeaturedMarket(
+  entry: MarketplaceEntry | undefined,
+  avg7d: number | null,
+  link: string | undefined,
+): string {
+  const ask = entry?.ask ?? entry?.median;
+  const bid = entry?.bid ?? entry?.highest_bid;
+
+  const lines = [
+    `• Thấp nhất (Lowest): **${fmtUsd(ask)}**`,
+    `• Trung bình (Avg 7d): **${fmtUsd(avg7d)}**`,
+  ];
+
+  if (bid != null) {
+    lines.push(`• Đặt mua (Bid): ${fmtUsd(bid)}`);
+  }
+  if (entry?.native_currency?.code && entry.native_currency.ask != null) {
+    lines.push(
+      `• Giá gốc: ${entry.native_currency.ask} ${entry.native_currency.code}`,
+    );
+  }
+  if (link) {
+    lines.push(`[Mở trên sàn](${link})`);
+  }
+
+  return lines.join("\n");
+}
+
 export function buildPriceEmbed(
   marketHashName: string,
   catalogItem: CatalogItem,
-  data: OpenSkinPricesResponse | null,
+  summary: MarketSummary,
 ) {
+  const data = summary.prices;
   const color = hexToDiscordColor(catalogItem.rarityColor);
   const thumbnailUrl = data?.icon_url || catalogItem.image;
 
@@ -118,52 +226,64 @@ export function buildPriceEmbed(
     };
   }
 
-  const lines = [
-    formatMarketLine("CSFloat", data.prices.csfloat, data.links?.csfloat),
-    formatMarketLine("Buff163", data.prices.buff, data.links?.buff),
+  const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+    {
+      name: "CSFloat",
+      value: formatFeaturedMarket(
+        data.prices.csfloat,
+        summary.csfloatAvg7d,
+        data.links?.csfloat,
+      ),
+      inline: true,
+    },
+    {
+      name: "Buff163",
+      value: formatFeaturedMarket(
+        data.prices.buff,
+        summary.buffAvg7d,
+        data.links?.buff,
+      ),
+      inline: true,
+    },
+  ];
+
+  const metaParts: string[] = [];
+  if (catalogItem.rarityName) {
+    metaParts.push(`Độ hiếm: **${catalogItem.rarityName}**`);
+  }
+  if (
+    catalogItem.minFloat !== undefined &&
+    catalogItem.maxFloat !== undefined
+  ) {
+    metaParts.push(
+      `Float: **${catalogItem.minFloat} – ${catalogItem.maxFloat}**`,
+    );
+  }
+  if (metaParts.length > 0) {
+    fields.push({
+      name: "Thông tin",
+      value: metaParts.join(" | "),
+      inline: false,
+    });
+  }
+
+  const otherLines = [
     formatMarketLine("Youpin", data.prices.youpin, data.links?.youpin),
     formatMarketLine("Skinport", data.prices.skinport, data.links?.skinport),
     formatMarketLine("Steam", data.prices.steam, data.links?.steam),
   ].filter((line): line is string => line !== null);
 
-  const fields: Array<{ name: string; value: string; inline?: boolean }> = [];
-
-  if (data.lowest_ask?.price != null && data.lowest_ask.marketplace) {
+  if (otherLines.length > 0) {
     fields.push({
-      name: "Giá thấp nhất (Lowest Ask)",
-      value: `**${fmtUsd(data.lowest_ask.price)}** trên **${data.lowest_ask.marketplace.toUpperCase()}**`,
-      inline: true,
+      name: "Các sàn khác",
+      value: otherLines.join("\n"),
+      inline: false,
     });
   }
-
-  if (catalogItem.rarityName) {
-    fields.push({
-      name: "Độ hiếm",
-      value: catalogItem.rarityName,
-      inline: true,
-    });
-  }
-
-  if (
-    catalogItem.minFloat !== undefined &&
-    catalogItem.maxFloat !== undefined
-  ) {
-    fields.push({
-      name: "Khoảng Float",
-      value: `${catalogItem.minFloat} – ${catalogItem.maxFloat}`,
-      inline: true,
-    });
-  }
-
-  fields.push({
-    name: "Bảng giá các sàn",
-    value: lines.length > 0 ? lines.join("\n") : "Chưa có dữ liệu giá.",
-    inline: false,
-  });
 
   return {
     title: data.item || marketHashName,
-    url: data.links?.steam,
+    url: data.links?.csfloat ?? data.links?.steam,
     color,
     thumbnail: thumbnailUrl ? { url: thumbnailUrl } : undefined,
     fields,
