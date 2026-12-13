@@ -1,0 +1,13 @@
+name = "cs2-market-discord-bot"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[[kv_namespaces]]
+binding = "CATALOG_KV"
+# Thay bằng KV Namespace ID thật sau khi chạy: npx wrangler kv namespace create CATALOG_KV
+id = "a5d9796fa3614416b6a4c800083d1668"
+
+# Secrets cần cấu hình bằng `wrangler secret put` hoặc GitHub Actions:
+# - DISCORD_PUBLIC_KEY
+# - DISCORD_APPLICATION_ID
+# - DISCORD_BOT_TOKEN (chỉ dùng cho script đăng ký command, không bắt buộc trong Worker)
