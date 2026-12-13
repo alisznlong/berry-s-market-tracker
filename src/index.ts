@@ -10,7 +10,7 @@ import {
   getCatalogMeta,
   getItemsByType,
 } from "./catalog.js";
-import { buildPriceEmbed, fetchOpenSkinPrices } from "./openskin.js";
+import { buildPriceEmbed, fetchMarketSummary } from "./openskin.js";
 import { ITEM_TYPES, WEAR_FLOAT_RANGES, type Env } from "./types.js";
 
 interface DiscordOption {
@@ -201,8 +201,8 @@ async function handleMarketCommand(
     }
 
     const marketHashName = buildMarketHashName(item, wearValue, variantValue);
-    const priceData = await fetchOpenSkinPrices(marketHashName);
-    const embed = buildPriceEmbed(marketHashName, item, priceData);
+    const summary = await fetchMarketSummary(marketHashName);
+    const embed = buildPriceEmbed(marketHashName, item, summary);
 
     await editOriginalResponse(env, interaction.token, {
       embeds: [embed],
