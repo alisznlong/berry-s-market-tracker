@@ -56,10 +56,63 @@ export interface OpenSkinHistoryResponse {
   data?: HistoryPoint[];
 }
 
+export interface ExchangeRates {
+  usdToVnd: number;
+  usdToCny: number;
+  cnyToVnd: number;
+}
+
+const DEFAULT_RATES: ExchangeRates = {
+  usdToVnd: 26000,
+  usdToCny: 6.7,
+  cnyToVnd: 26000 / 6.7,
+};
+
+let fxCache: { rates: ExchangeRates; expiresAt: number } | null = null;
+const FX_CACHE_TTL_MS = 60 * 60 * 1000;
+
+export async function fetchExchangeRates(): Promise<ExchangeRates> {
+  const now = Date.now();
+  if (fxCache && fxCache.expiresAt > now) {
+    return fxCache.rates;
+  }
+
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD", {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return DEFAULT_RATES;
+
+    const json = (await res.json()) as {
+      rates?: { VND?: number; CNY?: number };
+    };
+    const usdToVnd = json.rates?.VND;
+    const usdToCny = json.rates?.CNY;
+    if (
+      typeof usdToVnd === "number" &&
+      typeof usdToCny === "number" &&
+      usdToCny > 0
+    ) {
+      const rates: ExchangeRates = {
+        usdToVnd,
+        usdToCny,
+        cnyToVnd: usdToVnd / usdToCny,
+      };
+      fxCache = { rates, expiresAt: now + FX_CACHE_TTL_MS };
+      return rates;
+    }
+  } catch {
+    // Fallback to default rates
+  }
+
+  return DEFAULT_RATES;
+}
+
 export interface MarketSummary {
   prices: OpenSkinPricesResponse | null;
   csfloatAvg7d: number | null;
   buffAvg7d: number | null;
+  rates: ExchangeRates;
 }
 
 export async function fetchOpenSkinPrices(
@@ -127,10 +180,11 @@ export async function fetchOpenSkinHistoryAvg(
 export async function fetchMarketSummary(
   marketHashName: string,
 ): Promise<MarketSummary> {
-  const [pricesRes, csfloatRes, buffRes] = await Promise.allSettled([
+  const [pricesRes, csfloatRes, buffRes, ratesRes] = await Promise.allSettled([
     fetchOpenSkinPrices(marketHashName),
     fetchOpenSkinHistoryAvg(marketHashName, "csfloat", 7),
     fetchOpenSkinHistoryAvg(marketHashName, "buff", 7),
+    fetchExchangeRates(),
   ]);
 
   if (pricesRes.status === "rejected") {
@@ -141,12 +195,40 @@ export async function fetchMarketSummary(
     prices: pricesRes.value,
     csfloatAvg7d: csfloatRes.status === "fulfilled" ? csfloatRes.value : null,
     buffAvg7d: buffRes.status === "fulfilled" ? buffRes.value : null,
+    rates:
+      ratesRes.status === "fulfilled" ? ratesRes.value : DEFAULT_RATES,
   };
 }
 
 function fmtUsd(value?: number | null): string {
   if (typeof value !== "number" || Number.isNaN(value)) return "N/A";
   return `$${value.toFixed(2)}`;
+}
+
+function fmtCny(value?: number | null): string {
+  if (typeof value !== "number" || Number.isNaN(value)) return "N/A";
+  return `¥${value.toFixed(2)}`;
+}
+
+function fmtVnd(value?: number | null): string {
+  if (typeof value !== "number" || Number.isNaN(value)) return "N/A";
+  return `${Math.round(value).toLocaleString("en-US")} ₫`;
+}
+
+function fmtUsdWithVnd(
+  usd: number | null | undefined,
+  rates: ExchangeRates,
+): string {
+  if (typeof usd !== "number" || Number.isNaN(usd)) return "N/A";
+  return `**${fmtUsd(usd)}** (~${fmtVnd(usd * rates.usdToVnd)})`;
+}
+
+function fmtCnyWithVnd(
+  cny: number | null | undefined,
+  rates: ExchangeRates,
+): string {
+  if (typeof cny !== "number" || Number.isNaN(cny)) return "N/A";
+  return `**${fmtCny(cny)}** (~${fmtVnd(cny * rates.cnyToVnd)})`;
 }
 
 function hexToDiscordColor(hex?: string): number {
@@ -178,29 +260,58 @@ function formatMarketLine(
   return `${title} — ${parts.join(" | ")}`;
 }
 
-function formatFeaturedMarket(
+function formatCsfloatField(
   entry: MarketplaceEntry | undefined,
   avg7d: number | null,
+  rates: ExchangeRates,
   link: string | undefined,
 ): string {
   const ask = entry?.ask ?? entry?.median;
   const bid = entry?.bid ?? entry?.highest_bid;
 
   const lines = [
-    `• Thấp nhất (Lowest): **${fmtUsd(ask)}**`,
-    `• Trung bình (Avg 7d): **${fmtUsd(avg7d)}**`,
+    `• Thấp nhất: ${fmtUsdWithVnd(ask, rates)}`,
+    `• Trung bình 7d: ${fmtUsdWithVnd(avg7d, rates)}`,
   ];
 
   if (bid != null) {
-    lines.push(`• Đặt mua (Bid): ${fmtUsd(bid)}`);
-  }
-  if (entry?.native_currency?.code && entry.native_currency.ask != null) {
-    lines.push(
-      `• Giá gốc: ${entry.native_currency.ask} ${entry.native_currency.code}`,
-    );
+    lines.push(`• Đặt mua (Bid): ${fmtUsdWithVnd(bid, rates)}`);
   }
   if (link) {
-    lines.push(`[Mở trên sàn](${link})`);
+    lines.push(`[Mở CSFloat](${link})`);
+  }
+
+  return lines.join("\n");
+}
+
+function formatBuffField(
+  entry: MarketplaceEntry | undefined,
+  avg7dUsd: number | null,
+  rates: ExchangeRates,
+  link: string | undefined,
+): string {
+  const nativeAsk = entry?.native_currency?.ask;
+  const nativeBid = entry?.native_currency?.bid;
+  const askUsd = entry?.ask ?? entry?.median;
+  const bidUsd = entry?.bid ?? entry?.highest_bid;
+
+  const askCny =
+    nativeAsk ?? (typeof askUsd === "number" ? askUsd * rates.usdToCny : null);
+  const bidCny =
+    nativeBid ?? (typeof bidUsd === "number" ? bidUsd * rates.usdToCny : null);
+  const avg7dCny =
+    typeof avg7dUsd === "number" ? avg7dUsd * rates.usdToCny : null;
+
+  const lines = [
+    `• Thấp nhất: ${fmtCnyWithVnd(askCny, rates)}`,
+    `• Trung bình 7d: ${fmtCnyWithVnd(avg7dCny, rates)}`,
+  ];
+
+  if (bidCny != null) {
+    lines.push(`• Đặt mua (Bid): ${fmtCnyWithVnd(bidCny, rates)}`);
+  }
+  if (link) {
+    lines.push(`[Mở Buff163](${link})`);
   }
 
   return lines.join("\n");
@@ -212,6 +323,7 @@ export function buildPriceEmbed(
   summary: MarketSummary,
 ) {
   const data = summary.prices;
+  const { rates } = summary;
   const color = hexToDiscordColor(catalogItem.rarityColor);
   const thumbnailUrl = data?.icon_url || catalogItem.image;
 
@@ -228,19 +340,21 @@ export function buildPriceEmbed(
 
   const fields: Array<{ name: string; value: string; inline?: boolean }> = [
     {
-      name: "CSFloat",
-      value: formatFeaturedMarket(
+      name: "CSFloat (USD / VND)",
+      value: formatCsfloatField(
         data.prices.csfloat,
         summary.csfloatAvg7d,
+        rates,
         data.links?.csfloat,
       ),
       inline: true,
     },
     {
-      name: "Buff163",
-      value: formatFeaturedMarket(
+      name: "Buff163 (CNY / VND)",
+      value: formatBuffField(
         data.prices.buff,
         summary.buffAvg7d,
+        rates,
         data.links?.buff,
       ),
       inline: true,
@@ -288,6 +402,8 @@ export function buildPriceEmbed(
     thumbnail: thumbnailUrl ? { url: thumbnailUrl } : undefined,
     fields,
     timestamp: data.updated_at ?? new Date().toISOString(),
-    footer: { text: "Data: ByMykel CSGO-API • Prices: OpenSkin v1" },
+    footer: {
+      text: `Tỷ giá: 1 USD ≈ ${fmtVnd(rates.usdToVnd)} | 1 CNY ≈ ${fmtVnd(rates.cnyToVnd)} • OpenSkin v1`,
+    },
   };
 }
