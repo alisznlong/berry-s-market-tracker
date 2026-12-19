@@ -64,7 +64,7 @@ export const STEAM_COMMAND = {
     {
       name: "player",
       description:
-        "Link Steam profile, Steam64 ID, hoặc Custom ID (vd: officials1mple)",
+        "Link Steam, Steam64 ID, Custom ID, hoặc Friend Code (vd: A4DJY-RYNE)",
       type: 3, // STRING
       required: true,
     },
