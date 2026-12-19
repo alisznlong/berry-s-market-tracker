@@ -32,8 +32,10 @@ export type ItemTypeValue = (typeof ITEM_TYPES)[number]["value"];
 export interface CatalogItem {
   /** ID duy nhất từ ByMykel CSGO-API */
   id: string;
-  /** Tên hiển thị ngắn cho autocomplete (ví dụ: "Redline" hoặc "Chroma 3 Case") */
+  /** Tên hiển thị ngắn cho autocomplete (ví dụ: "Redline", "Doppler - Phase 2", hoặc "Chroma 3 Case") */
   label: string;
+  /** Biến thể phase nếu có (ví dụ: "Phase 2", "Ruby", "Emerald") */
+  phase?: string;
   /** Tên đầy đủ gốc trước khi gắn wear/variant (ví dụ: "AK-47 | Redline" hoặc "★ Karambit | Doppler") */
   baseName: string;
   /** Tên nhóm/vũ khí dùng để lọc ở bước `weapon` (ví dụ: "AK-47", "Weapon Case", "All") */
