@@ -1,4 +1,4 @@
-# Berry's Market Tracker
+# berry's market tracker
 
 Bot Discord tra giá skin & vật phẩm CS2 nhanh gọn, hiển thị trực tiếp giá **CSFloat (USD / VND)**, **Buff163 (CNY / VND)** cùng các sàn phổ biến khác ngay trong server của bạn.
 
