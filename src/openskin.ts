@@ -360,6 +360,19 @@ function formatBuffField(
   return lines.join("\n");
 }
 
+function buildCsfloatLink(
+  baseLink: string | undefined,
+  paintIndex?: string,
+): string | undefined {
+  if (!baseLink) return undefined;
+  if (!paintIndex) return baseLink;
+  if (/paint_index=\d+/.test(baseLink)) {
+    return baseLink.replace(/paint_index=\d+/, `paint_index=${paintIndex}`);
+  }
+  const sep = baseLink.includes("?") ? "&" : "?";
+  return `${baseLink}${sep}paint_index=${paintIndex}`;
+}
+
 export function buildPriceEmbed(
   marketHashName: string,
   catalogItem: CatalogItem,
@@ -368,7 +381,11 @@ export function buildPriceEmbed(
   const data = summary.prices;
   const { rates } = summary;
   const color = hexToDiscordColor(catalogItem.rarityColor);
-  const thumbnailUrl = data?.icon_url || catalogItem.image;
+  const thumbnailUrl = catalogItem.image || data?.icon_url;
+  const csfloatLink = buildCsfloatLink(
+    data?.links?.csfloat,
+    catalogItem.paintIndex,
+  );
 
   if (!data || !data.prices) {
     return {
@@ -381,8 +398,12 @@ export function buildPriceEmbed(
     };
   }
 
-  const csfloatEntry = summary.csfloatPhase ?? data.prices.csfloat;
-  const buffEntry = summary.buffPhase ?? data.prices.buff;
+  const csfloatEntry = catalogItem.phase
+    ? (summary.csfloatPhase ?? undefined)
+    : data.prices.csfloat;
+  const buffEntry = catalogItem.phase
+    ? (summary.buffPhase ?? undefined)
+    : data.prices.buff;
   const displayTitle = catalogItem.phase
     ? `${data.item || marketHashName} — ${catalogItem.phase}`
     : data.item || marketHashName;
@@ -396,7 +417,7 @@ export function buildPriceEmbed(
         csfloatEntry,
         summary.csfloatAvg7d,
         rates,
-        data.links?.csfloat,
+        csfloatLink,
       ),
       inline: true,
     },
@@ -450,7 +471,7 @@ export function buildPriceEmbed(
 
   return {
     title: displayTitle,
-    url: data.links?.csfloat ?? data.links?.steam,
+    url: csfloatLink ?? data.links?.steam,
     color,
     thumbnail: thumbnailUrl ? { url: thumbnailUrl } : undefined,
     fields,
