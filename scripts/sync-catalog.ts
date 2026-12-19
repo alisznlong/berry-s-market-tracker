@@ -11,6 +11,7 @@ interface RawSkin {
   category?: { id?: string; name?: string };
   pattern?: { id?: string; name?: string } | null;
   phase?: string | null;
+  paint_index?: string | null;
   legacy_model?: boolean;
   min_float?: number;
   max_float?: number;
@@ -80,6 +81,7 @@ async function buildCatalog(): Promise<{
       id: s.id,
       label,
       phase: phaseName,
+      paintIndex: s.paint_index ?? undefined,
       baseName: s.name,
       weapon: weaponName,
       wears: (s.wears ?? []).map((w) => w.name),
