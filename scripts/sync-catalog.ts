@@ -10,6 +10,8 @@ interface RawSkin {
   weapon?: { id?: string; name?: string };
   category?: { id?: string; name?: string };
   pattern?: { id?: string; name?: string } | null;
+  phase?: string | null;
+  legacy_model?: boolean;
   min_float?: number;
   max_float?: number;
   rarity?: { name?: string; color?: string };
@@ -61,6 +63,8 @@ async function buildCatalog(): Promise<{
 
   // 1. Skins (Rifles, Pistols, SMGs, Heavy, Knives, Gloves, Equipment)
   const skins = await fetchJson<RawSkin[]>("skins.json");
+  const seenSkinKeys = new Map<string, { bucket: ItemTypeValue; index: number; legacy: boolean }>();
+
   for (const s of skins) {
     const categoryName = s.category?.name as ItemTypeValue | undefined;
     const weaponName = s.weapon?.name;
@@ -69,10 +73,13 @@ async function buildCatalog(): Promise<{
     const patternName =
       s.pattern?.name ??
       (categoryName === "Knives" ? "Vanilla (Default)" : s.name);
+    const phaseName = s.phase?.trim() || undefined;
+    const label = phaseName ? `${patternName} - ${phaseName}` : patternName;
 
-    addToBucket(buckets, categoryName, {
+    const item: CatalogItem = {
       id: s.id,
-      label: patternName,
+      label,
+      phase: phaseName,
       baseName: s.name,
       weapon: weaponName,
       wears: (s.wears ?? []).map((w) => w.name),
@@ -84,6 +91,30 @@ async function buildCatalog(): Promise<{
       rarityColor: s.rarity?.color,
       image: s.image,
       isFlatItem: false,
+    };
+
+    const dedupKey = `${categoryName}|${weaponName}|${label}`;
+    const existing = seenSkinKeys.get(dedupKey);
+    const isLegacy = Boolean(s.legacy_model);
+
+    if (existing) {
+      // Ưu tiên bản CS2 (legacy_model: false) thay vì bản legacy trùng tên
+      if (existing.legacy && !isLegacy) {
+        buckets[existing.bucket][existing.index] = item;
+        seenSkinKeys.set(dedupKey, {
+          bucket: existing.bucket,
+          index: existing.index,
+          legacy: false,
+        });
+      }
+      continue;
+    }
+
+    addToBucket(buckets, categoryName, item);
+    seenSkinKeys.set(dedupKey, {
+      bucket: categoryName,
+      index: buckets[categoryName].length - 1,
+      legacy: isLegacy,
     });
   }
 
