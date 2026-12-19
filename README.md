@@ -1,13 +1,21 @@
-# Berry Market Bot — CS2 Price Tracker
+# Berry Market Bot
 
-Bot Discord tra giá skin & item CS2 chạy **100% serverless** trên Cloudflare Workers. Lấy danh mục đầy đủ từ [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) và giá real-time từ [OpenSkin](https://openskin.dev).
+Bot Discord tra giá skin & vật phẩm CS2 nhanh gọn, hiển thị trực tiếp giá **CSFloat (USD / VND)**, **Buff163 (CNY / VND)** cùng các sàn phổ biến khác ngay trong server của bạn.
 
 ---
 
-## Cách dùng trên Discord
+## Bot có gì?
 
-### 1. Tìm nhanh với `/market-get`
-Muốn check giá lẹ mà không cần chọn từng bước? Gõ thẳng từ khóa vào `/market-get`:
+- **2 chế độ tra giá**: Tìm nhanh bằng từ khóa (`/market-get`) hoặc lọc từng bước (`/market`).
+- **Tách riêng từng Phase**: Skin Doppler / Gamma Doppler hiển thị rõ `Phase 1–4`, `Ruby`, `Sapphire`, `Black Pearl`, `Emerald` và lấy giá riêng cho từng phase.
+- **Đầy đủ mặt hàng**: Súng, Dao, Găng tay, Cases, Stickers, Agents, Charms, Music Kits...
+- **Quy đổi VND tự động**: Xem giá gốc trên sàn kèm giá quy đổi sang tiền Việt ngay lập tức.
+
+---
+
+## 1. Tra nhanh với `/market-get`
+
+Cách nhanh nhất để check giá — chỉ cần gõ tên món đồ + độ mòn, không cần chọn nhiều bước:
 
 ```text
 /market-get gut knife crimson web ft
@@ -18,56 +26,37 @@ Muốn check giá lẹ mà không cần chọn từng bước? Gõ thẳng từ 
 /market-get kilowatt case
 ```
 
-**Mẹo gõ tắt:**
-- **Wear / Float:** `fn`, `mw`, `ft`, `ww`, `bs`
-- **Variant:** `st` (StatTrak™), `sv` (Souvenir)
-- **Doppler / Gamma Doppler:** `p1`, `p2`, `p3`, `p4`, `bp` (Black Pearl), `ruby`, `sapphire`, `emerald`
-- **Vũ khí / Dao:** `ak`, `ak47`, `m4a1`, `m4a1s`, `deagle`, `usp`, `glock`, `bfk`, `kara`, `m9`, `daggers`, `skelly`
+Gõ xong bạn có thể bấm chọn trong danh sách gợi ý hoặc nhấn **Enter** luôn.
 
-> Gõ xong có thể chọn từ danh sách gợi ý hoặc nhấn `Enter` luôn — bot sẽ tự khớp với item chuẩn nhất.
+### Mẹo gõ tắt cho lẹ
 
----
-
-### 2. Tìm chi tiết từng bước với `/market`
-Phù hợp khi bạn muốn lọc theo nhóm hoặc xem toàn bộ skin của một vũ khí. Chọn xong mỗi ô chỉ cần bấm **`Tab`** để nhảy sang ô tiếp theo:
-
-```text
-/market  type  ->  weapon  ->  skin  ->  wear  ->  variant
-```
-
-- **`type`**: `Rifles`, `Pistols`, `SMGs`, `Heavy`, `Knives`, `Gloves`, `Cases & Capsules`, `Stickers`, `Agents`, `Charms`...
-- **`weapon`**: Tự lọc theo `type` đã chọn (vd: chọn `Rifles` sẽ xổ `AK-47`, `M4A4`, `M4A1-S`, `AWP`...).
-- **`skin`**: Hiển thị rõ biến thể Phase (vd: `Doppler - Phase 2`, `Doppler - Ruby`, `Gamma Doppler - Emerald`).
-- **`wear`**: Chọn độ mòn (`Factory New`, `Minimal Wear`, `Field-Tested`, `Well-Worn`, `Battle-Scarred`). Có thể bỏ qua với Cases, Stickers, Agents...
-- **`variant`**: `Normal`, `StatTrak™` hoặc `Souvenir`.
+| Nhóm | Gõ tắt | Ý nghĩa |
+| --- | --- | --- |
+| **Wear** | `fn`, `mw`, `ft`, `ww`, `bs` | Factory New, Minimal Wear, Field-Tested, Well-Worn, Battle-Scarred |
+| **Variant** | `st`, `sv` | StatTrak™, Souvenir |
+| **Phase** | `p1`, `p2`, `p3`, `p4`, `bp` | Phase 1–4, Black Pearl *(hoặc gõ thẳng `ruby`, `sapphire`, `emerald`)* |
+| **Súng** | `ak`, `m4a1s`, `deagle`, `usp`, `glock` | AK-47, M4A1-S, Desert Eagle, USP-S, Glock-18 |
+| **Dao** | `bfk`, `kara`, `m9`, `daggers`, `skelly` | Butterfly, Karambit, M9 Bayonet, Shadow Daggers, Skeleton |
 
 ---
 
-## Thông tin giá trả về
+## 2. Tra chi tiết từng bước với `/market`
 
-- **CSFloat**: Giá Lowest, Avg 7d, Bid hiển thị bằng **USD** kèm quy đổi **VND**.
-- **Buff163**: Giá Lowest, Avg 7d, Bid hiển thị bằng **CNY (¥)** kèm quy đổi **VND**.
-- **Các sàn khác**: Youpin, Skinport, Steam Market.
-- **Doppler / Gamma Doppler**: Tự động lấy giá riêng theo đúng **Phase** đã chọn.
-- **Tỷ giá**: Cập nhật tự động và hiển thị ở footer mỗi embed.
+Nếu bạn muốn xem danh sách skin theo từng loại vũ khí, dùng `/market` và bấm **`Tab`** để nhảy qua từng ô:
 
----
-
-## Kiến trúc & Tự động hóa
-
-| Thành phần | Vai trò |
-| --- | --- |
-| **Cloudflare Workers** (`src/index.ts`) | Xử lý Discord Interactions & Autocomplete siêu nhanh (< 50ms). |
-| **Cloudflare KV** (`CATALOG_KV`) | Lưu catalog item đã chuẩn hóa từ `ByMykel/CSGO-API`. |
-| **OpenSkin v1 API** (`src/openskin.ts`) | Lấy giá hiện tại, lịch sử 7 ngày và giá từng Phase. |
-| **GitHub Actions** (`.github/workflows/`) | Tự động sync catalog mỗi ngày lúc 09:00 (GMT+7) và auto-deploy Worker khi push lên `main`. |
+1. **`type`** — Chọn nhóm (`Rifles`, `Pistols`, `Knives`, `Gloves`, `Cases & Capsules`, `Stickers`...)
+2. **`weapon`** — Chọn tên vũ khí hoặc nhóm item (tự lọc theo `type` bạn vừa chọn)
+3. **`skin`** — Chọn tên skin (ví dụ `Redline`, `Doppler - Phase 2`, `Gamma Doppler - Emerald`...)
+4. **`wear`** — Chọn độ mòn *(có thể bỏ qua nếu là Case, Sticker, Agent...)*
+5. **`variant`** — Chọn `Normal`, `StatTrak™` hoặc `Souvenir`
 
 ---
 
-## Cài đặt & Deploy (không cần chạy local)
+## Đọc kết quả giá
 
-1. **Cloudflare**: Tạo KV Namespace `CATALOG_KV`, lấy `Account ID` và `API Token` (quyền *Workers Scripts: Edit* & *Workers KV Storage: Edit*). Điền KV ID vào `wrangler.toml`.
-2. **Discord Developer Portal**: Tạo Application, lấy `Application ID`, `Public Key`, `Bot Token`, mời bot với scope `bot` + `applications.commands`.
-3. **GitHub Secrets**: Thêm `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_KV_NAMESPACE_ID`, `DISCORD_APPLICATION_ID`, `DISCORD_BOT_TOKEN`.
-4. **Chạy Actions**: Chạy workflow **Sync ByMykel CSGO-API Catalog** và **Deploy Worker & Register Commands**.
-5. **Nối Endpoint**: Thêm `DISCORD_PUBLIC_KEY` và `DISCORD_APPLICATION_ID` vào **Worker → Settings → Variables and Secrets**, rồi dán URL Worker vào **Interactions Endpoint URL** bên Discord.
+Mỗi lần tra giá, bot sẽ gửi về một bảng gồm:
+
+- **CSFloat**: Giá thấp nhất đang bán (**Lowest**), giá trung bình 7 ngày (**Avg 7d**) và giá đặt mua (**Bid**) tính bằng **USD** + **VND**.
+- **Buff163**: Giá **Lowest**, **Avg 7d** và **Bid** tính bằng **Tệ (¥)** + **VND**.
+- **Các sàn khác**: Giá tham khảo trên **Youpin**, **Skinport** và **Steam**.
+- **Link mở nhanh**: Bấm trực tiếp vào tên sàn để mở trang item tương ứng.
