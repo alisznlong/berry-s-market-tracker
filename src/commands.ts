@@ -56,4 +56,23 @@ export const MARKET_GET_COMMAND = {
   ],
 } as const;
 
-export const ALL_COMMANDS = [MARKET_COMMAND, MARKET_GET_COMMAND] as const;
+export const STEAM_COMMAND = {
+  name: "steam",
+  description:
+    "Tra cứu nhanh thông tin player CS2 (Steam, Faceit, Leetify, Premier, VAC)",
+  options: [
+    {
+      name: "player",
+      description:
+        "Link Steam profile, Steam64 ID, hoặc Custom ID (vd: officials1mple)",
+      type: 3, // STRING
+      required: true,
+    },
+  ],
+} as const;
+
+export const ALL_COMMANDS = [
+  MARKET_COMMAND,
+  MARKET_GET_COMMAND,
+  STEAM_COMMAND,
+] as const;
