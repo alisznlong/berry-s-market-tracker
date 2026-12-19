@@ -108,10 +108,21 @@ export async function fetchExchangeRates(): Promise<ExchangeRates> {
   return DEFAULT_RATES;
 }
 
+export interface PhasePricePattern extends MarketplaceEntry {
+  pattern: string;
+}
+
+export interface OpenSkinPhasesResponse {
+  item: string;
+  patterns?: PhasePricePattern[];
+}
+
 export interface MarketSummary {
   prices: OpenSkinPricesResponse | null;
   csfloatAvg7d: number | null;
   buffAvg7d: number | null;
+  csfloatPhase?: PhasePricePattern | null;
+  buffPhase?: PhasePricePattern | null;
   rates: ExchangeRates;
 }
 
@@ -177,15 +188,44 @@ export async function fetchOpenSkinHistoryAvg(
   return sum / points.length;
 }
 
+export async function fetchPhasePrice(
+  marketHashName: string,
+  marketplace: "csfloat" | "buff",
+  phase: string,
+): Promise<PhasePricePattern | null> {
+  const url = `${OPENSKIN_API_BASE}/v1/prices/${marketplace}/phases?item=${encodeURIComponent(marketHashName)}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "cs2-market-discord-bot/1.0",
+    },
+  });
+
+  if (!res.ok) {
+    return null;
+  }
+
+  const json = (await res.json()) as OpenSkinPhasesResponse;
+  const target = phase.trim().toLowerCase();
+  return (
+    json.patterns?.find((p) => p.pattern.trim().toLowerCase() === target) ??
+    null
+  );
+}
+
 export async function fetchMarketSummary(
   marketHashName: string,
+  phase?: string,
 ): Promise<MarketSummary> {
-  const [pricesRes, csfloatRes, buffRes, ratesRes] = await Promise.allSettled([
-    fetchOpenSkinPrices(marketHashName),
-    fetchOpenSkinHistoryAvg(marketHashName, "csfloat", 7),
-    fetchOpenSkinHistoryAvg(marketHashName, "buff", 7),
-    fetchExchangeRates(),
-  ]);
+  const [pricesRes, csfloatRes, buffRes, ratesRes, csfloatPhaseRes, buffPhaseRes] =
+    await Promise.allSettled([
+      fetchOpenSkinPrices(marketHashName),
+      fetchOpenSkinHistoryAvg(marketHashName, "csfloat", 7),
+      fetchOpenSkinHistoryAvg(marketHashName, "buff", 7),
+      fetchExchangeRates(),
+      phase ? fetchPhasePrice(marketHashName, "csfloat", phase) : Promise.resolve(null),
+      phase ? fetchPhasePrice(marketHashName, "buff", phase) : Promise.resolve(null),
+    ]);
 
   if (pricesRes.status === "rejected") {
     throw pricesRes.reason;
@@ -195,6 +235,9 @@ export async function fetchMarketSummary(
     prices: pricesRes.value,
     csfloatAvg7d: csfloatRes.status === "fulfilled" ? csfloatRes.value : null,
     buffAvg7d: buffRes.status === "fulfilled" ? buffRes.value : null,
+    csfloatPhase:
+      csfloatPhaseRes.status === "fulfilled" ? csfloatPhaseRes.value : null,
+    buffPhase: buffPhaseRes.status === "fulfilled" ? buffPhaseRes.value : null,
     rates:
       ratesRes.status === "fulfilled" ? ratesRes.value : DEFAULT_RATES,
   };
@@ -338,11 +381,19 @@ export function buildPriceEmbed(
     };
   }
 
+  const csfloatEntry = summary.csfloatPhase ?? data.prices.csfloat;
+  const buffEntry = summary.buffPhase ?? data.prices.buff;
+  const displayTitle = catalogItem.phase
+    ? `${data.item || marketHashName} — ${catalogItem.phase}`
+    : data.item || marketHashName;
+
   const fields: Array<{ name: string; value: string; inline?: boolean }> = [
     {
-      name: "CSFloat (USD / VND)",
+      name: catalogItem.phase
+        ? `CSFloat (${catalogItem.phase} • USD / VND)`
+        : "CSFloat (USD / VND)",
       value: formatCsfloatField(
-        data.prices.csfloat,
+        csfloatEntry,
         summary.csfloatAvg7d,
         rates,
         data.links?.csfloat,
@@ -350,9 +401,11 @@ export function buildPriceEmbed(
       inline: true,
     },
     {
-      name: "Buff163 (CNY / VND)",
+      name: catalogItem.phase
+        ? `Buff163 (${catalogItem.phase} • CNY / VND)`
+        : "Buff163 (CNY / VND)",
       value: formatBuffField(
-        data.prices.buff,
+        buffEntry,
         summary.buffAvg7d,
         rates,
         data.links?.buff,
@@ -396,7 +449,7 @@ export function buildPriceEmbed(
   }
 
   return {
-    title: data.item || marketHashName,
+    title: displayTitle,
     url: data.links?.csfloat ?? data.links?.steam,
     color,
     thumbnail: thumbnailUrl ? { url: thumbnailUrl } : undefined,
