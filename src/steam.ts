@@ -1,0 +1,399 @@
+import type { Env } from "./types.js";
+
+const STEAM_API_BASE = "https://api.steampowered.com";
+const LEETIFY_API_BASE = "https://api-public.cs-prod.leetify.com";
+const FACEIT_API_BASE = "https://open.faceit.com/data/v4";
+
+interface SteamPlayerSummary {
+  steamid: string;
+  personaname: string;
+  profileurl: string;
+  avatarfull?: string;
+  timecreated?: number;
+  communityvisibilitystate?: number;
+}
+
+interface SteamPlayerBans {
+  CommunityBanned: boolean;
+  VACBanned: boolean;
+  NumberOfVACBans: number;
+  DaysSinceLastBan: number;
+  NumberOfGameBans: number;
+  EconomyBan: string;
+}
+
+interface LeetifyProfile {
+  name?: string;
+  winrate?: number;
+  total_matches?: number;
+  ranks?: {
+    leetify?: number | null;
+    premier?: number | null;
+    faceit?: number | null;
+    faceit_elo?: number | null;
+  };
+  rating?: {
+    aim?: number;
+    positioning?: number;
+    utility?: number;
+  };
+  stats?: {
+    accuracy_head?: number;
+    reaction_time_ms?: number;
+    preaim?: number;
+  };
+}
+
+interface FaceitPlayer {
+  player_id: string;
+  nickname: string;
+  country?: string;
+  faceit_url?: string;
+  games?: {
+    cs2?: {
+      region?: string;
+      skill_level?: number;
+      faceit_elo?: number;
+    };
+  };
+}
+
+interface FaceitStats {
+  lifetime?: {
+    Matches?: string;
+    "Win Rate %"?: string;
+    "Average K/D Ratio"?: string;
+    "Average Headshots %"?: string;
+  };
+}
+
+export interface PlayerLookupResult {
+  steam64Id: string;
+  summary: SteamPlayerSummary | null;
+  bans: SteamPlayerBans | null;
+  cs2Hours: number | null;
+  leetify: LeetifyProfile | null;
+  faceit: {
+    player: FaceitPlayer;
+    stats: FaceitStats | null;
+  } | null;
+}
+
+export async function resolveSteam64Id(
+  input: string,
+  steamApiKey: string,
+): Promise<string | null> {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // 1. Direct Steam64 ID
+  if (/^7656119\d{10}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  // 2. Profile URL with Steam64 ID
+  const profileMatch = trimmed.match(
+    /steamcommunity\.com\/profiles\/(7656119\d{10})/i,
+  );
+  if (profileMatch) {
+    return profileMatch[1];
+  }
+
+  // 3. Vanity URL or raw custom ID
+  const idMatch = trimmed.match(/steamcommunity\.com\/id\/([^/?#\s]+)/i);
+  const vanity = idMatch ? idMatch[1] : trimmed.replace(/^@/, "");
+
+  const url = `${STEAM_API_BASE}/ISteamUser/ResolveVanityURL/v1/?key=${encodeURIComponent(steamApiKey)}&vanityurl=${encodeURIComponent(vanity)}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as {
+    response?: { success?: number; steamid?: string };
+  };
+  if (data.response?.success === 1 && data.response.steamid) {
+    return data.response.steamid;
+  }
+
+  return null;
+}
+
+async function fetchSteamSummary(
+  steam64Id: string,
+  apiKey: string,
+): Promise<SteamPlayerSummary | null> {
+  const url = `${STEAM_API_BASE}/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(apiKey)}&steamids=${steam64Id}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    response?: { players?: SteamPlayerSummary[] };
+  };
+  return data.response?.players?.[0] ?? null;
+}
+
+async function fetchSteamBans(
+  steam64Id: string,
+  apiKey: string,
+): Promise<SteamPlayerBans | null> {
+  const url = `${STEAM_API_BASE}/ISteamUser/GetPlayerBans/v1/?key=${encodeURIComponent(apiKey)}&steamids=${steam64Id}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = (await res.json()) as { players?: SteamPlayerBans[] };
+  return data.players?.[0] ?? null;
+}
+
+async function fetchCs2Hours(
+  steam64Id: string,
+  apiKey: string,
+): Promise<number | null> {
+  const url = `${STEAM_API_BASE}/IPlayerService/GetOwnedGames/v1/?key=${encodeURIComponent(apiKey)}&steamid=${steam64Id}&include_appinfo=0&appids_filter[0]=730`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    response?: { games?: Array<{ appid: number; playtime_forever?: number }> };
+  };
+  const cs2 = data.response?.games?.find((g) => g.appid === 730);
+  if (!cs2 || typeof cs2.playtime_forever !== "number") return null;
+  return Math.round(cs2.playtime_forever / 60);
+}
+
+async function fetchLeetifyProfile(
+  steam64Id: string,
+  apiKey: string,
+): Promise<LeetifyProfile | null> {
+  const url = `${LEETIFY_API_BASE}/v3/profile?steam64_id=${steam64Id}`;
+  const res = await fetch(url, {
+    headers: {
+      _leetify_key: apiKey,
+      Accept: "application/json",
+    },
+  });
+  if (!res.ok) return null;
+  return (await res.json()) as LeetifyProfile;
+}
+
+async function fetchFaceitProfile(
+  steam64Id: string,
+  apiKey: string,
+): Promise<{ player: FaceitPlayer; stats: FaceitStats | null } | null> {
+  const playerUrl = `${FACEIT_API_BASE}/players?game=cs2&game_player_id=${steam64Id}`;
+  const playerRes = await fetch(playerUrl, {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
+    },
+  });
+  if (!playerRes.ok) return null;
+
+  const player = (await playerRes.json()) as FaceitPlayer;
+  if (!player?.player_id) return null;
+
+  let stats: FaceitStats | null = null;
+  try {
+    const statsRes = await fetch(
+      `${FACEIT_API_BASE}/players/${player.player_id}/stats/cs2`,
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: "application/json",
+        },
+      },
+    );
+    if (statsRes.ok) {
+      stats = (await statsRes.json()) as FaceitStats;
+    }
+  } catch {
+    // Stats optional
+  }
+
+  return { player, stats };
+}
+
+export async function lookupSteamPlayer(
+  steam64Id: string,
+  env: Env,
+): Promise<PlayerLookupResult> {
+  const [summaryRes, bansRes, hoursRes, leetifyRes, faceitRes] =
+    await Promise.allSettled([
+      env.STEAM_API_KEY
+        ? fetchSteamSummary(steam64Id, env.STEAM_API_KEY)
+        : Promise.resolve(null),
+      env.STEAM_API_KEY
+        ? fetchSteamBans(steam64Id, env.STEAM_API_KEY)
+        : Promise.resolve(null),
+      env.STEAM_API_KEY
+        ? fetchCs2Hours(steam64Id, env.STEAM_API_KEY)
+        : Promise.resolve(null),
+      env.LEETIFY_API_KEY
+        ? fetchLeetifyProfile(steam64Id, env.LEETIFY_API_KEY)
+        : Promise.resolve(null),
+      env.FACEIT_API_KEY
+        ? fetchFaceitProfile(steam64Id, env.FACEIT_API_KEY)
+        : Promise.resolve(null),
+    ]);
+
+  return {
+    steam64Id,
+    summary: summaryRes.status === "fulfilled" ? summaryRes.value : null,
+    bans: bansRes.status === "fulfilled" ? bansRes.value : null,
+    cs2Hours: hoursRes.status === "fulfilled" ? hoursRes.value : null,
+    leetify: leetifyRes.status === "fulfilled" ? leetifyRes.value : null,
+    faceit: faceitRes.status === "fulfilled" ? faceitRes.value : null,
+  };
+}
+
+function formatBanStatus(bans: SteamPlayerBans | null): string {
+  if (!bans) return "Không rõ";
+  const flags: string[] = [];
+  if (bans.VACBanned || bans.NumberOfVACBans > 0) {
+    flags.push(`VAC (${bans.NumberOfVACBans})`);
+  }
+  if (bans.NumberOfGameBans > 0) {
+    flags.push(`Game Ban (${bans.NumberOfGameBans})`);
+  }
+  if (bans.CommunityBanned) {
+    flags.push("Community Ban");
+  }
+  if (bans.EconomyBan && bans.EconomyBan !== "none") {
+    flags.push(`Trade Ban (${bans.EconomyBan})`);
+  }
+  if (flags.length === 0) return "Clean (Không có ban)";
+  const days =
+    bans.DaysSinceLastBan > 0 ? ` — ${bans.DaysSinceLastBan} ngày trước` : "";
+  return `**${flags.join(", ")}**${days}`;
+}
+
+export function buildSteamEmbed(result: PlayerLookupResult) {
+  const { steam64Id, summary, bans, cs2Hours, leetify, faceit } = result;
+  const hasBan = Boolean(
+    bans &&
+      (bans.VACBanned ||
+        bans.NumberOfVACBans > 0 ||
+        bans.NumberOfGameBans > 0 ||
+        bans.CommunityBanned),
+  );
+
+  const color = hasBan ? 0xef4444 : 0x22c55e;
+  const playerName =
+    summary?.personaname || leetify?.name || faceit?.player.nickname || steam64Id;
+  const profileUrl =
+    summary?.profileurl || `https://steamcommunity.com/profiles/${steam64Id}`;
+
+  const fields: Array<{ name: string; value: string; inline?: boolean }> = [];
+
+  // 1. Steam info
+  const steamLines: string[] = [`• Steam64: \`${steam64Id}\``];
+  if (summary?.timecreated) {
+    const createdDate = new Date(summary.timecreated * 1000)
+      .toISOString()
+      .slice(0, 10);
+    steamLines.push(`• Tạo acc: **${createdDate}**`);
+  }
+  if (cs2Hours !== null) {
+    steamLines.push(
+      `• Giờ chơi CS2: **${cs2Hours.toLocaleString("en-US")} giờ**`,
+    );
+  } else if (summary?.communityvisibilitystate && summary.communityvisibilitystate !== 3) {
+    steamLines.push("• Giờ chơi CS2: *Private*");
+  }
+  steamLines.push(`• Trạng thái: ${formatBanStatus(bans)}`);
+  steamLines.push(`[Steam](${profileUrl}) • [CSStats](https://csstats.gg/player/${steam64Id}) • [Leetify](https://leetify.com/app/profile/${steam64Id})`);
+
+  fields.push({
+    name: "Steam Profile",
+    value: steamLines.join("\n"),
+    inline: false,
+  });
+
+  // 2. Faceit info
+  if (faceit?.player) {
+    const cs2 = faceit.player.games?.cs2;
+    const lt = faceit.stats?.lifetime;
+    const faceitUrl = faceit.player.faceit_url
+      ? faceit.player.faceit_url.replace("{lang}", "en")
+      : `https://www.faceit.com/en/players/${faceit.player.nickname}`;
+
+    const faceitLines: string[] = [
+      `• Nickname: [${faceit.player.nickname}](${faceitUrl})`,
+    ];
+    if (cs2?.skill_level != null) {
+      const eloStr = cs2.faceit_elo != null ? ` (${cs2.faceit_elo} Elo)` : "";
+      const regionStr = cs2.region ? ` • ${cs2.region}` : "";
+      faceitLines.push(`• Level: **${cs2.skill_level}**${eloStr}${regionStr}`);
+    }
+    if (lt) {
+      if (lt.Matches) faceitLines.push(`• Matches: **${lt.Matches}**`);
+      if (lt["Win Rate %"]) faceitLines.push(`• Winrate: **${lt["Win Rate %"]}%**`);
+      if (lt["Average K/D Ratio"]) {
+        const hs = lt["Average Headshots %"] ? ` • HS: **${lt["Average Headshots %"]}%**` : "";
+        faceitLines.push(`• K/D: **${lt["Average K/D Ratio"]}**${hs}`);
+      }
+    }
+
+    fields.push({
+      name: "Faceit CS2",
+      value: faceitLines.join("\n"),
+      inline: true,
+    });
+  } else {
+    fields.push({
+      name: "Faceit CS2",
+      value: "Chưa liên kết hoặc không có dữ liệu.",
+      inline: true,
+    });
+  }
+
+  // 3. Leetify & Premier info
+  if (leetify && (leetify.ranks || leetify.rating)) {
+    const lLines: string[] = [];
+    if (leetify.ranks?.premier != null) {
+      lLines.push(
+        `• Premier: **${leetify.ranks.premier.toLocaleString("en-US")}**`,
+      );
+    }
+    if (leetify.ranks?.leetify != null) {
+      const lr = leetify.ranks.leetify;
+      lLines.push(`• Leetify Rating: **${lr > 0 ? `+${lr.toFixed(2)}` : lr.toFixed(2)}**`);
+    }
+    if (typeof leetify.winrate === "number") {
+      const matchesStr = leetify.total_matches ? ` (${leetify.total_matches} trận)` : "";
+      lLines.push(`• Winrate: **${(leetify.winrate * 100).toFixed(1)}%**${matchesStr}`);
+    }
+    if (leetify.rating?.aim != null) {
+      lLines.push(
+        `• Aim / Pos / Util: **${Math.round(leetify.rating.aim)}** / **${Math.round(leetify.rating.positioning ?? 0)}** / **${Math.round(leetify.rating.utility ?? 0)}**`,
+      );
+    }
+    if (leetify.stats?.accuracy_head != null || leetify.stats?.reaction_time_ms != null) {
+      const parts: string[] = [];
+      if (leetify.stats.accuracy_head != null) {
+        parts.push(`HS: **${leetify.stats.accuracy_head.toFixed(1)}%**`);
+      }
+      if (leetify.stats.reaction_time_ms != null) {
+        parts.push(`TTD: **${Math.round(leetify.stats.reaction_time_ms)}ms**`);
+      }
+      if (parts.length > 0) lLines.push(`• ${parts.join(" • ")}`);
+    }
+
+    fields.push({
+      name: "Premier & Leetify",
+      value: lLines.join("\n"),
+      inline: true,
+    });
+  } else {
+    fields.push({
+      name: "Premier & Leetify",
+      value: "Profile ẩn hoặc chưa có dữ liệu Leetify.",
+      inline: true,
+    });
+  }
+
+  return {
+    title: playerName,
+    url: profileUrl,
+    color,
+    thumbnail: summary?.avatarfull ? { url: summary.avatarfull } : undefined,
+    fields,
+    timestamp: new Date().toISOString(),
+    footer: { text: "Data: Steam • Faceit • Leetify" },
+  };
+}
