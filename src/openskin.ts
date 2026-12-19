@@ -303,61 +303,46 @@ function formatMarketLine(
   return `${title} — ${parts.join(" | ")}`;
 }
 
-function formatCsfloatField(
+function formatCsfloatSection(
   entry: MarketplaceEntry | undefined,
   avg7d: number | null,
   rates: ExchangeRates,
   link: string | undefined,
+  phase?: string,
 ): string {
   const ask = entry?.ask ?? entry?.median;
-  const bid = entry?.bid ?? entry?.highest_bid;
+  const header = link ? `[**CSFloat**](${link})` : "**CSFloat**";
+  const sub = phase ? ` (${phase} • USD / VND)` : " (USD / VND)";
 
-  const lines = [
+  return [
+    `${header}${sub}`,
     `• Thấp nhất: ${fmtUsdWithVnd(ask, rates)}`,
-    `• Trung bình 7d: ${fmtUsdWithVnd(avg7d, rates)}`,
-  ];
-
-  if (bid != null) {
-    lines.push(`• Đặt mua (Bid): ${fmtUsdWithVnd(bid, rates)}`);
-  }
-  if (link) {
-    lines.push(`[Mở CSFloat](${link})`);
-  }
-
-  return lines.join("\n");
+    `• Trung bình 7 ngày: ${fmtUsdWithVnd(avg7d, rates)}`,
+  ].join("\n");
 }
 
-function formatBuffField(
+function formatBuffSection(
   entry: MarketplaceEntry | undefined,
   avg7dUsd: number | null,
   rates: ExchangeRates,
   link: string | undefined,
+  phase?: string,
 ): string {
   const nativeAsk = entry?.native_currency?.ask;
-  const nativeBid = entry?.native_currency?.bid;
   const askUsd = entry?.ask ?? entry?.median;
-  const bidUsd = entry?.bid ?? entry?.highest_bid;
-
   const askCny =
     nativeAsk ?? (typeof askUsd === "number" ? askUsd * rates.usdToCny : null);
-  const bidCny =
-    nativeBid ?? (typeof bidUsd === "number" ? bidUsd * rates.usdToCny : null);
   const avg7dCny =
     typeof avg7dUsd === "number" ? avg7dUsd * rates.usdToCny : null;
 
-  const lines = [
+  const header = link ? `[**Buff163**](${link})` : "**Buff163**";
+  const sub = phase ? ` (${phase} • CNY / VND)` : " (CNY / VND)";
+
+  return [
+    `${header}${sub}`,
     `• Thấp nhất: ${fmtCnyWithVnd(askCny, rates)}`,
-    `• Trung bình 7d: ${fmtCnyWithVnd(avg7dCny, rates)}`,
-  ];
-
-  if (bidCny != null) {
-    lines.push(`• Đặt mua (Bid): ${fmtCnyWithVnd(bidCny, rates)}`);
-  }
-  if (link) {
-    lines.push(`[Mở Buff163](${link})`);
-  }
-
-  return lines.join("\n");
+    `• Trung bình 7 ngày: ${fmtCnyWithVnd(avg7dCny, rates)}`,
+  ].join("\n");
 }
 
 function buildCsfloatLink(
@@ -408,33 +393,6 @@ export function buildPriceEmbed(
     ? `${data.item || marketHashName} — ${catalogItem.phase}`
     : data.item || marketHashName;
 
-  const fields: Array<{ name: string; value: string; inline?: boolean }> = [
-    {
-      name: catalogItem.phase
-        ? `CSFloat (${catalogItem.phase} • USD / VND)`
-        : "CSFloat (USD / VND)",
-      value: formatCsfloatField(
-        csfloatEntry,
-        summary.csfloatAvg7d,
-        rates,
-        csfloatLink,
-      ),
-      inline: true,
-    },
-    {
-      name: catalogItem.phase
-        ? `Buff163 (${catalogItem.phase} • CNY / VND)`
-        : "Buff163 (CNY / VND)",
-      value: formatBuffField(
-        buffEntry,
-        summary.buffAvg7d,
-        rates,
-        data.links?.buff,
-      ),
-      inline: true,
-    },
-  ];
-
   const metaParts: string[] = [];
   if (catalogItem.rarityName) {
     metaParts.push(`Độ hiếm: **${catalogItem.rarityName}**`);
@@ -447,37 +405,40 @@ export function buildPriceEmbed(
       `Float: **${catalogItem.minFloat} – ${catalogItem.maxFloat}**`,
     );
   }
+
+  const sections: string[] = [];
   if (metaParts.length > 0) {
-    fields.push({
-      name: "Thông tin",
-      value: metaParts.join(" | "),
-      inline: false,
-    });
+    sections.push(metaParts.join(" | "));
   }
 
-  const otherLines = [
-    formatMarketLine("Youpin", data.prices.youpin, data.links?.youpin),
-    formatMarketLine("Skinport", data.prices.skinport, data.links?.skinport),
-    formatMarketLine("Steam", data.prices.steam, data.links?.steam),
-  ].filter((line): line is string => line !== null);
-
-  if (otherLines.length > 0) {
-    fields.push({
-      name: "Các sàn khác",
-      value: otherLines.join("\n"),
-      inline: false,
-    });
-  }
+  sections.push(
+    formatCsfloatSection(
+      csfloatEntry,
+      summary.csfloatAvg7d,
+      rates,
+      csfloatLink,
+      catalogItem.phase,
+    ),
+  );
+  sections.push(
+    formatBuffSection(
+      buffEntry,
+      summary.buffAvg7d,
+      rates,
+      data.links?.buff,
+      catalogItem.phase,
+    ),
+  );
 
   return {
     title: displayTitle,
     url: csfloatLink ?? data.links?.steam,
+    description: sections.join("\n\n"),
     color,
     thumbnail: thumbnailUrl ? { url: thumbnailUrl } : undefined,
-    fields,
     timestamp: data.updated_at ?? new Date().toISOString(),
     footer: {
-      text: `Tỷ giá: 1 USD ≈ ${fmtVnd(rates.usdToVnd)} | 1 CNY ≈ ${fmtVnd(rates.cnyToVnd)} • OpenSkin v1`,
+      text: `Tỷ giá tham khảo: 1 USD ≈ ${fmtVnd(rates.usdToVnd)} / 1 CNY ≈ ${fmtVnd(rates.cnyToVnd)}`,
     },
   };
 }
