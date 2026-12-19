@@ -7,8 +7,10 @@ import {
   buildMarketHashName,
   filterAutocompleteChoices,
   findCatalogItem,
+  getAllCatalogItems,
   getCatalogMeta,
   getItemsByType,
+  searchCatalogQuick,
 } from "./catalog.js";
 import { buildPriceEmbed, fetchMarketSummary } from "./openskin.js";
 import { ITEM_TYPES, WEAR_FLOAT_RANGES, type Env } from "./types.js";
@@ -152,6 +154,91 @@ async function handleAutocomplete(
   });
 }
 
+async function handleMarketGetAutocomplete(
+  interaction: DiscordInteraction,
+  env: Env,
+): Promise<Response> {
+  const query = getOptionValue(interaction.data?.options, "query");
+  if (!query) {
+    return jsonResponse({
+      type: InteractionResponseType.APPLICATION_COMMAND_AUTOCOMPLETE_RESULT,
+      data: { choices: [] },
+    });
+  }
+
+  const entries = await getAllCatalogItems(env);
+  const matches = searchCatalogQuick(entries, query, 25);
+
+  const choices = matches.map((m) => {
+    const marketHashName = buildMarketHashName(m.item, m.wear, m.variant);
+    const displayName = m.item.phase
+      ? `${marketHashName} — ${m.item.phase}`
+      : marketHashName;
+    const value = `__pick__:${m.type}|${m.item.id}|${m.wear ?? ""}|${m.variant}`;
+    return {
+      name: displayName.slice(0, 100),
+      value: value.slice(0, 100),
+    };
+  });
+
+  return jsonResponse({
+    type: InteractionResponseType.APPLICATION_COMMAND_AUTOCOMPLETE_RESULT,
+    data: { choices },
+  });
+}
+
+async function handleMarketGetCommand(
+  interaction: DiscordInteraction,
+  env: Env,
+): Promise<void> {
+  const query = getOptionValue(interaction.data?.options, "query");
+
+  try {
+    let item;
+    let wear: string | undefined;
+    let variant: string = "Normal";
+
+    if (query.startsWith("__pick__:")) {
+      const [typeValue, itemId, pickedWear, pickedVariant] = query
+        .slice("__pick__:".length)
+        .split("|");
+      const items = await getItemsByType(env, typeValue);
+      item = items.find((i) => i.id === itemId);
+      wear = pickedWear || undefined;
+      variant = pickedVariant || "Normal";
+    } else {
+      const entries = await getAllCatalogItems(env);
+      const best = searchCatalogQuick(entries, query, 1)[0];
+      if (best) {
+        item = best.item;
+        wear = best.wear;
+        variant = best.variant;
+      }
+    }
+
+    if (!item) {
+      await editOriginalResponse(env, interaction.token, {
+        content: `Không tìm thấy item nào khớp với **"${query}"**. Hãy thử gõ rõ hơn (vd: \`gut knife crimson web ft\`, \`butterfly lore fn\`).`,
+      });
+      return;
+    }
+
+    const marketHashName = buildMarketHashName(item, wear, variant);
+    const summary = await fetchMarketSummary(marketHashName, item.phase);
+    const embed = buildPriceEmbed(marketHashName, item, summary);
+
+    await editOriginalResponse(env, interaction.token, {
+      embeds: [embed],
+    });
+  } catch (err) {
+    console.error("Error handling /market-get:", err);
+    await editOriginalResponse(env, interaction.token, {
+      content:
+        "Đã xảy ra lỗi khi tra giá từ OpenSkin API. Vui lòng thử lại sau.",
+    });
+  }
+}
+
 async function editOriginalResponse(
   env: Env,
   interactionToken: string,
@@ -257,6 +344,9 @@ export default {
     }
 
     if (interaction.type === InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE) {
+      if (interaction.data?.name === "market-get") {
+        return handleMarketGetAutocomplete(interaction, env);
+      }
       return handleAutocomplete(interaction, env);
     }
 
@@ -265,6 +355,16 @@ export default {
       interaction.data?.name === "market"
     ) {
       ctx.waitUntil(handleMarketCommand(interaction, env));
+      return jsonResponse({
+        type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
+      });
+    }
+
+    if (
+      interaction.type === InteractionType.APPLICATION_COMMAND &&
+      interaction.data?.name === "market-get"
+    ) {
+      ctx.waitUntil(handleMarketGetCommand(interaction, env));
       return jsonResponse({
         type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
       });
