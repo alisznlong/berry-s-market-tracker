@@ -1,4 +1,4 @@
-import { MARKET_COMMAND } from "../src/commands.js";
+import { ALL_COMMANDS } from "../src/commands.js";
 
 async function main() {
   const applicationId = process.env.DISCORD_APPLICATION_ID;
@@ -21,7 +21,7 @@ async function main() {
       Authorization: `Bot ${botToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify([MARKET_COMMAND]),
+    body: JSON.stringify(ALL_COMMANDS),
   });
 
   const data = await res.json();
@@ -32,7 +32,7 @@ async function main() {
   }
 
   console.log(
-    `Successfully registered /market command (${guildId ? `guild ${guildId}` : "global"})!`,
+    `Successfully registered /market & /market-get commands (${guildId ? `guild ${guildId}` : "global"})!`,
   );
 }
 
