@@ -307,7 +307,9 @@ export function buildSteamEmbed(result: PlayerLookupResult) {
     steamLines.push("• Giờ chơi CS2: *Private*");
   }
   steamLines.push(`• Trạng thái: ${formatBanStatus(bans)}`);
-  steamLines.push(`[Steam](${profileUrl}) • [CSStats](https://csstats.gg/player/${steam64Id}) • [Leetify](https://leetify.com/app/profile/${steam64Id})`);
+  steamLines.push(
+    `[Steam](${profileUrl}) • [csst.at](https://csst.at/profile/${steam64Id}) • [CSStats](https://csstats.gg/player/${steam64Id}) • [Leetify](https://leetify.com/app/profile/${steam64Id}) • [cstracker](https://cstracker.gg/players/${steam64Id})`,
+  );
 
   fields.push({
     name: "Steam Profile",
@@ -324,7 +326,8 @@ export function buildSteamEmbed(result: PlayerLookupResult) {
       : `https://www.faceit.com/en/players/${faceit.player.nickname}`;
 
     const faceitLines: string[] = [
-      `• Nickname: [${faceit.player.nickname}](${faceitUrl})`,
+      `[**Faceit CS2**](${faceitUrl})`,
+      `• Nickname: **${faceit.player.nickname}**`,
     ];
     if (cs2?.skill_level != null) {
       const eloStr = cs2.faceit_elo != null ? ` (${cs2.faceit_elo} Elo)` : "";
@@ -341,21 +344,23 @@ export function buildSteamEmbed(result: PlayerLookupResult) {
     }
 
     fields.push({
-      name: "Faceit CS2",
+      name: "\u200b",
       value: faceitLines.join("\n"),
       inline: true,
     });
   } else {
     fields.push({
-      name: "Faceit CS2",
-      value: "Chưa liên kết hoặc không có dữ liệu.",
+      name: "\u200b",
+      value: "**Faceit CS2**\nChưa liên kết hoặc không có dữ liệu.",
       inline: true,
     });
   }
 
   // 3. Leetify & Premier info
   if (leetify && (leetify.ranks || leetify.rating)) {
-    const lLines: string[] = [];
+    const lLines: string[] = [
+      `[**Premier & Leetify**](https://leetify.com/app/profile/${steam64Id})`,
+    ];
     if (leetify.ranks?.premier != null) {
       lLines.push(
         `• Premier: **${leetify.ranks.premier.toLocaleString("en-US")}**`,
@@ -386,14 +391,14 @@ export function buildSteamEmbed(result: PlayerLookupResult) {
     }
 
     fields.push({
-      name: "Premier & Leetify",
+      name: "\u200b",
       value: lLines.join("\n"),
       inline: true,
     });
   } else {
     fields.push({
-      name: "Premier & Leetify",
-      value: "Profile ẩn hoặc chưa có dữ liệu Leetify.",
+      name: "\u200b",
+      value: "**Premier & Leetify**\nProfile ẩn hoặc chưa có dữ liệu Leetify.",
       inline: true,
     });
   }
