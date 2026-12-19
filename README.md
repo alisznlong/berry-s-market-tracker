@@ -1,63 +1,40 @@
-# CS2 Market Discord Bot (Cloudflare Workers + GitHub + OpenSkin + ByMykel CSGO-API)
+## Hướng Dẫn Tra Giá Item CS2 — berry's tracker
+> Tôi bảo agent tự gen doc vì tôi lười, xin đừng bắt bẻ tôi
 
-Bot Discord tra cứu giá skin và vật phẩm CS2 theo dạng slash command có gợi ý tự động (autocomplete từng bước khi bấm `Tab`):
-
-```text
-/market type:<Kiểu vũ khí/Item> weapon:<Tên vũ khí> skin:<Skin/Item> wear:<Độ mòn> variant:<StatTrak/Souvenir>
-```
-
-Ví dụ: chọn `type: Rifles` → bấm `Tab` qua `weapon` sẽ tự xổ danh sách `AK-47`, `M4A4`, `M4A1-S`, `AWP`... → chọn `AK-47` → `Tab` qua `skin` xổ danh sách skin của AK-47 → chọn `Redline` → `Tab` qua `wear` chọn `Field-Tested` → `Tab` qua `variant` chọn `StatTrak™`.
-
-## Kiến trúc
-- **Cloudflare Workers** (`src/index.ts`): Xử lý Discord Interactions (HTTP, không cần VPS).
-- **Cloudflare KV** (`CATALOG_KV`): Lưu danh mục item đã rút gọn theo từng nhóm (`catalog:meta`, `catalog:type:*`) để autocomplete phản hồi dưới 50ms.
-- **GitHub Actions**:
-  - `.github/workflows/sync-catalog.yml`: Tự động kéo dữ liệu mới nhất từ `ByMykel/CSGO-API` mỗi ngày và đẩy lên Cloudflare KV.
-  - `.github/workflows/deploy.yml`: Tự động typecheck, deploy Worker lên Cloudflare và đăng ký lệnh `/market` với Discord khi push lên `main`.
-- **OpenSkin v1 Pricing API** (`src/openskin.ts`): Lấy giá miễn phí từ CSFloat, Buff163, Youpin, Skinport và Steam Market.
+Bot hỗ trợ **2 cách tra giá** (lấy dữ liệu giá trực tiếp từ **CSFloat (USD/VND)**, **Buff163 (CNY/VND)** và tham khảo Youpin, Skinport, Steam):
 
 ---
 
-## Hướng dẫn cài đặt từng bước
+### 1. Tìm nhanh: `/market-get`
+Gõ từ khóa ngắn gọn vào ô `query`, có thể bấm chọn trong danh sách gợi ý hoặc nhấn `Enter` luôn:
 
-### 1. Tạo Discord Application
-1. Vào [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**.
-2. Lưu lại **Application ID** (`DISCORD_APPLICATION_ID`) và **Public Key** (`DISCORD_PUBLIC_KEY`) ở tab **General Information**.
-3. Vào tab **Bot** → tạo/reset Token để lấy `DISCORD_BOT_TOKEN`.
-4. Mời bot vào server (OAuth2 → URL Generator → chọn scope `applications.commands` + `bot`).
+**Ví dụ:**
+* `/market-get gut knife crimson web ft`
+* `/market-get butterfly lore ft`
+* `/market-get ak redline st ft`
+* `/market-get m9 doppler p2 fn`
+* `/market-get deagle blaze fn`
+* `/market-get kilowatt case`
 
-### 2. Tạo Cloudflare KV & cấu hình `wrangler.toml`
-Cài Node.js (v20+), mở terminal tại thư mục dự án và chạy:
-
-```bash
-npm install
-npx wrangler login
-npx wrangler kv namespace create CATALOG_KV
-```
-
-Copy `id` của KV Namespace vừa tạo và dán vào dòng `id = "..."` trong file `wrangler.toml`.
-
-Sau đó thêm 2 secrets cho Worker:
-```bash
-npx wrangler secret put DISCORD_PUBLIC_KEY
-npx wrangler secret put DISCORD_APPLICATION_ID
-```
-
-### 3. Cấu hình GitHub Secrets
-Push code lên GitHub, vào **Settings → Secrets and variables → Actions** và thêm các secrets sau:
-- `CLOUDFLARE_ACCOUNT_ID`
-- `CLOUDFLARE_API_TOKEN` (token có quyền *Workers Scripts: Edit* và *Workers KV Storage: Edit*)
-- `CLOUDFLARE_KV_NAMESPACE_ID` (ID của `CATALOG_KV` ở bước 2)
-- `DISCORD_APPLICATION_ID`
-- `DISCORD_BOT_TOKEN`
-
-### 4. Đồng bộ dữ liệu & kích hoạt Interactions Endpoint
-1. Trên GitHub, vào tab **Actions** → chạy thủ công workflow **Sync ByMykel CSGO-API Catalog** lần đầu để nạp toàn bộ skin, dao, găng tay, hòm, sticker, agent, charm... lên Cloudflare KV.
-2. Đảm bảo workflow **Deploy Worker & Register Commands** đã chạy thành công.
-3. Copy URL của Cloudflare Worker (dạng `https://cs2-market-discord-bot.<subdomain>.workers.dev`) dán vào mục **Interactions Endpoint URL** trong **Discord Developer Portal → General Information** và bấm **Save Changes**.
+**Các từ viết tắt hỗ trợ:**
+* **Độ mòn (Wear):** `fn` (Factory New), `mw` (Minimal Wear), `ft` (Field-Tested), `ww` (Well-Worn), `bs` (Battle-Scarred)
+* **Biến thể:** `st` (StatTrak™), `sv` (Souvenir)
+* **Doppler / Gamma Doppler:** `p1`, `p2`, `p3`, `p4` (Phase 1–4), `bp` (Black Pearl), `ruby`, `sapphire`, `emerald`
+* **Tên súng / dao:** `ak` / `ak47`, `m4a1` / `m4a1s`, `deagle`, `usp`, `glock`, `bfk` (Butterfly Knife), `kara` (Karambit), `m9` (M9 Bayonet), `daggers` (Shadow Daggers), `skelly` (Skeleton Knife)
 
 ---
 
-## Lưu ý
-- Các lệnh `npm run typecheck`, `npm run sync:catalog`, `npm run register:commands` và `npm run deploy` đều có thể chạy trực tiếp ở máy local nếu đã cài Node.js 20+.
-- Dữ liệu giá từ OpenSkin v1 (`https://api.openskin.dev/v1/prices`) hoàn toàn miễn phí và không cần API key.
+### 2. Tìm chi tiết từng bước: `/market`
+Chọn từng mục rồi nhấn **`Tab`** để chuyển sang ô tiếp theo (hỗ trợ đầy đủ Súng, Dao, Găng tay, Hòm, Sticker, Agent, Charm...):
+1. `type` — Chọn loại item (*Rifles, Pistols, Knives, Gloves, Cases...*)
+2. `weapon` — Chọn vũ khí (*tự lọc theo nhóm đã chọn, vd: AK-47, M4A4, M9 Bayonet...*)
+3. `skin` — Chọn tên skin / biến thể (*ghi rõ `Doppler - Phase 2`, `Doppler - Ruby`...*)
+4. `wear` — Chọn độ mòn (*không bắt buộc với Hòm/Sticker/Agent*)
+5. `variant` — Chọn `Normal`, `StatTrak™` hoặc `Souvenir`
+
+---
+
+### Thông tin hiển thị
+* **CSFloat:** Giá thấp nhất (Lowest), giá trung bình 7 ngày (Avg 7d), giá đặt mua (Bid) bằng **USD + VND**.
+* **Buff163:** Giá thấp nhất (Lowest), giá trung bình 7 ngày (Avg 7d), giá đặt mua (Bid) bằng **Tệ (¥) + VND**.
+* Các skin Doppler / Gamma Doppler tự động lấy giá riêng theo đúng **Phase** đã chọn.
