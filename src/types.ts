@@ -36,6 +36,8 @@ export interface CatalogItem {
   label: string;
   /** Biến thể phase nếu có (ví dụ: "Phase 2", "Ruby", "Emerald") */
   phase?: string;
+  /** Paint index trong game (dùng để tạo link CSFloat chính xác theo phase/skin) */
+  paintIndex?: string;
   /** Tên đầy đủ gốc trước khi gắn wear/variant (ví dụ: "AK-47 | Redline" hoặc "★ Karambit | Doppler") */
   baseName: string;
   /** Tên nhóm/vũ khí dùng để lọc ở bước `weapon` (ví dụ: "AK-47", "Weapon Case", "All") */
