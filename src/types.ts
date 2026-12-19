@@ -9,22 +9,22 @@ export interface Env {
  * Giá trị này khớp với option `type` (Kiểu vũ khí / Item).
  */
 export const ITEM_TYPES = [
-  { label: "Rifles (Súng trường)", value: "Rifles" },
-  { label: "Pistols (Súng lục)", value: "Pistols" },
-  { label: "SMGs (Tiểu liên)", value: "SMGs" },
-  { label: "Heavy (Shotgun / Súng máy)", value: "Heavy" },
-  { label: "Knives (Dao)", value: "Knives" },
-  { label: "Gloves (Găng tay)", value: "Gloves" },
-  { label: "Equipment (Zeus x27)", value: "Equipment" },
-  { label: "Cases & Capsules (Hòm)", value: "Cases" },
+  { label: "Rifles", value: "Rifles" },
+  { label: "Pistols", value: "Pistols" },
+  { label: "SMGs", value: "SMGs" },
+  { label: "Heavy", value: "Heavy" },
+  { label: "Knives", value: "Knives" },
+  { label: "Gloves", value: "Gloves" },
+  { label: "Equipment", value: "Equipment" },
+  { label: "Cases & Capsules", value: "Cases" },
   { label: "Stickers", value: "Stickers" },
-  { label: "Agents (Nhân vật)", value: "Agents" },
-  { label: "Charms (Móc khóa)", value: "Charms" },
-  { label: "Music Kits (Nhạc)", value: "Music Kits" },
-  { label: "Patches (Phù hiệu)", value: "Patches" },
-  { label: "Graffiti (Hình xịt)", value: "Graffiti" },
-  { label: "Keys (Chìa khóa)", value: "Keys" },
-  { label: "Tools (Công cụ)", value: "Tools" },
+  { label: "Agents", value: "Agents" },
+  { label: "Charms", value: "Charms" },
+  { label: "Music Kits", value: "Music Kits" },
+  { label: "Patches", value: "Patches" },
+  { label: "Graffiti", value: "Graffiti" },
+  { label: "Keys", value: "Keys" },
+  { label: "Tools", value: "Tools" },
 ] as const;
 
 export type ItemTypeValue = (typeof ITEM_TYPES)[number]["value"];
