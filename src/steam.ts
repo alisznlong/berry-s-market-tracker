@@ -1,3 +1,4 @@
+import { decodeFriendCode, encodeFriendCode } from "./friendcode.js";
 import type { Env } from "./types.js";
 
 const STEAM_API_BASE = "https://api.steampowered.com";
@@ -91,7 +92,13 @@ export async function resolveSteam64Id(
     return trimmed;
   }
 
-  // 2. Profile URL with Steam64 ID
+  // 2. CS2 Friend Code (XXXXX-XXXX)
+  const fromFriendCode = decodeFriendCode(trimmed);
+  if (fromFriendCode) {
+    return fromFriendCode;
+  }
+
+  // 3. Profile URL with Steam64 ID
   const profileMatch = trimmed.match(
     /steamcommunity\.com\/profiles\/(7656119\d{10})/i,
   );
@@ -281,12 +288,16 @@ export function buildSteamEmbed(result: PlayerLookupResult) {
   const fields: Array<{ name: string; value: string; inline?: boolean }> = [];
 
   // 1. Steam info
-  const steamLines: string[] = [`• Steam64: \`${steam64Id}\``];
+  const friendCode = encodeFriendCode(steam64Id);
+  const steamLines: string[] = [
+    `• Steam64: \`${steam64Id}\``,
+    `• Friend code: \`${friendCode}\``,
+  ];
   if (summary?.timecreated) {
     const createdDate = new Date(summary.timecreated * 1000)
       .toISOString()
       .slice(0, 10);
-    steamLines.push(`• Tạo acc: **${createdDate}**`);
+    steamLines.push(`• Ngày tạo: **${createdDate}**`);
   }
   if (cs2Hours !== null) {
     steamLines.push(
