@@ -201,7 +201,7 @@ async function handleMarketCommand(
     }
 
     const marketHashName = buildMarketHashName(item, wearValue, variantValue);
-    const summary = await fetchMarketSummary(marketHashName);
+    const summary = await fetchMarketSummary(marketHashName, item.phase);
     const embed = buildPriceEmbed(marketHashName, item, summary);
 
     await editOriginalResponse(env, interaction.token, {
