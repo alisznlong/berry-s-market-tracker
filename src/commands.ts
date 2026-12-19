@@ -39,3 +39,21 @@ export const MARKET_COMMAND = {
     },
   ],
 } as const;
+
+export const MARKET_GET_COMMAND = {
+  name: "market-get",
+  description:
+    "Tra giá nhanh bằng từ khóa (vd: gut knife crimson web ft, butterfly lore ft)",
+  options: [
+    {
+      name: "query",
+      description:
+        "Nhập nhanh tên item + wear/st/sv (vd: ak redline st ft, m9 doppler p2 fn)",
+      type: 3, // STRING
+      required: true,
+      autocomplete: true,
+    },
+  ],
+} as const;
+
+export const ALL_COMMANDS = [MARKET_COMMAND, MARKET_GET_COMMAND] as const;
