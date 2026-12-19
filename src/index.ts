@@ -13,6 +13,11 @@ import {
   searchCatalogQuick,
 } from "./catalog.js";
 import { buildPriceEmbed, fetchMarketSummary } from "./openskin.js";
+import {
+  buildSteamEmbed,
+  lookupSteamPlayer,
+  resolveSteam64Id,
+} from "./steam.js";
 import { ITEM_TYPES, WEAR_FLOAT_RANGES, type Env } from "./types.js";
 
 interface DiscordOption {
@@ -239,6 +244,43 @@ async function handleMarketGetCommand(
   }
 }
 
+async function handleSteamCommand(
+  interaction: DiscordInteraction,
+  env: Env,
+): Promise<void> {
+  const playerInput = getOptionValue(interaction.data?.options, "player");
+
+  if (!env.STEAM_API_KEY) {
+    await editOriginalResponse(env, interaction.token, {
+      content: "Worker chưa được cấu hình `STEAM_API_KEY`.",
+    });
+    return;
+  }
+
+  try {
+    const steam64Id = await resolveSteam64Id(playerInput, env.STEAM_API_KEY);
+    if (!steam64Id) {
+      await editOriginalResponse(env, interaction.token, {
+        content: `Không tìm thấy Steam profile cho **"${playerInput}"**. Hãy thử nhập link Steam profile, Steam64 ID hoặc Custom ID chính xác.`,
+      });
+      return;
+    }
+
+    const result = await lookupSteamPlayer(steam64Id, env);
+    const embed = buildSteamEmbed(result);
+
+    await editOriginalResponse(env, interaction.token, {
+      embeds: [embed],
+    });
+  } catch (err) {
+    console.error("Error handling /steam:", err);
+    await editOriginalResponse(env, interaction.token, {
+      content:
+        "Đã xảy ra lỗi khi tra cứu thông tin player. Vui lòng thử lại sau.",
+    });
+  }
+}
+
 async function editOriginalResponse(
   env: Env,
   interactionToken: string,
@@ -365,6 +407,16 @@ export default {
       interaction.data?.name === "market-get"
     ) {
       ctx.waitUntil(handleMarketGetCommand(interaction, env));
+      return jsonResponse({
+        type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
+      });
+    }
+
+    if (
+      interaction.type === InteractionType.APPLICATION_COMMAND &&
+      interaction.data?.name === "steam"
+    ) {
+      ctx.waitUntil(handleSteamCommand(interaction, env));
       return jsonResponse({
         type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
       });
